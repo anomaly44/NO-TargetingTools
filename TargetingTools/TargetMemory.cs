@@ -32,24 +32,42 @@ internal static class TargetMemory
             "Off: recalling replaces whatever is selected. On: the saved targets are added to the current selection.");
     }
 
-    internal static void Tick()
+    internal static void Tick(bool act)
     {
-        if (Save.WasPressed())
+        // Both are polled every frame so their press detection stays in step
+        bool save = Save.WasPressed();
+        bool recall = Recall.WasPressed();
+
+        if (!act)
+            return;
+
+        if (save)
             DoSave();
-        else if (Recall.WasPressed())
+        else if (recall)
             DoRecall();
     }
 
-    private static bool TryGetHud(out CombatHUD hud)
+    private static bool TryGetHud(string action, out CombatHUD hud)
     {
         hud = SceneSingleton<CombatHUD>.i;
-        return hud != null && hud.aircraft != null && !hud.aircraft.disabled &&
-               hud.aircraft.weaponManager != null && hud.targetList != null;
+
+        string problem =
+            hud == null ? "no HUD (not in a mission)" :
+            hud.aircraft == null ? "you are not in an aircraft" :
+            hud.aircraft.disabled ? "your aircraft is destroyed" :
+            hud.aircraft.weaponManager == null ? "aircraft has no weapon manager" :
+            hud.targetList == null ? "no target list" : null;
+
+        if (problem == null)
+            return true;
+
+        Plugin.Notify($"{action} ignored: {problem}");
+        return false;
     }
 
     private static void DoSave()
     {
-        if (!TryGetHud(out var hud))
+        if (!TryGetHud("Save", out var hud))
             return;
 
         if (hud.targetList.Count == 0)
@@ -70,7 +88,7 @@ internal static class TargetMemory
 
     private static void DoRecall()
     {
-        if (!TryGetHud(out var hud))
+        if (!TryGetHud("Recall", out var hud))
             return;
 
         if (Saved.Count == 0)

@@ -60,7 +60,16 @@ internal static class Patch_CombatHUD_TargetSelect
     private static void Prefix()
     {
         AAOnlySelect.Filtering = AAOnlySelect.Modifier != null && AAOnlySelect.Modifier.IsHeld();
+
+        // A few log lines per game start, enough to confirm from the log that the modifier is seen
+        if (AAOnlySelect.Filtering && _logged < 5)
+        {
+            _logged++;
+            Plugin.LogInfo("AA-only select: modifier held during target select.");
+        }
     }
+
+    private static int _logged;
 
     // Finalizer so the flag is cleared even if the original throws
     private static void Finalizer()

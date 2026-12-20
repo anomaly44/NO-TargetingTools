@@ -61,7 +61,7 @@ internal sealed class InputBinding
                 if (!joystick.GetButtonDown(b))
                     continue;
 
-                _joystickName.Value = joystick.hardwareName ?? joystick.name ?? "";
+                _joystickName.Value = Normalize(joystick.hardwareName ?? joystick.name);
                 _joystickButton.Value = b;
                 _capture.Value = false;
 
@@ -83,14 +83,59 @@ internal sealed class InputBinding
         return joystick != null;
     }
 
+    private bool _wasHeld;
+    private bool _fallbackLogged;
+
+    /// <summary>
+    /// True on the frame the binding goes from released to held. Must be called every frame.
+    /// The edge is detected here rather than with Rewired's GetButtonDown, which is only
+    /// valid inside the update loop Rewired itself runs in.
+    /// </summary>
     internal bool WasPressed()
     {
-        KeyCode key = _key.Value.MainKey;
-        if (key != KeyCode.None && Input.GetKeyDown(key))
-            return true;
+        bool held = IsHeld();
+        bool pressed = held && !_wasHeld;
+        _wasHeld = held;
+        return pressed;
+    }
 
-        Joystick joystick = FindJoystickWithButton(pressedThisFrame: true);
-        return joystick != null;
+    /// <summary>One line describing the binding and whether its device is connected, for the log.</summary>
+    internal string Describe()
+    {
+        string key = _key.Value.MainKey != KeyCode.None ? _key.Value.MainKey.ToString() : "none";
+        int button = _joystickButton.Value;
+        string joy = button < 0
+            ? "none"
+            : $"'{_joystickName.Value}' button {button + 1} ({(IsDeviceConnected() ? "connected" : "NOT connected")})";
+        return $"{_label}: key {key}, joystick {joy}";
+    }
+
+    // Device names are compared trimmed and case-insensitively: the config file does not keep
+    // leading or trailing spaces, and some devices report their name with padding.
+    private static string Normalize(string name) => (name ?? "").Trim();
+
+    private static bool NameMatches(Joystick joystick, string name)
+    {
+        name = Normalize(name);
+        return name.Length == 0 ||
+               string.Equals(Normalize(joystick.hardwareName), name, System.StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(Normalize(joystick.name), name, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsDeviceConnected()
+    {
+        if (!ReInput.isReady)
+            return false;
+
+        string name = _joystickName.Value;
+        var joysticks = ReInput.controllers.Joysticks;
+        for (int j = 0; j < joysticks.Count; j++)
+        {
+            if (joysticks[j] != null && NameMatches(joysticks[j], name))
+                return true;
+        }
+
+        return false;
     }
 
     private Joystick FindJoystickWithButton(bool pressedThisFrame)
@@ -100,6 +145,13 @@ internal sealed class InputBinding
             return null;
 
         string name = _joystickName.Value;
+
+        if (!_fallbackLogged && ReInput.controllers.Joysticks.Count > 0 && !IsDeviceConnected())
+        {
+            _fallbackLogged = true;
+            Plugin.LogWarning($"{_label}: joystick '{name}' is not connected, its button binding is inactive.");
+        }
+
         var joysticks = ReInput.controllers.Joysticks;
         for (int j = 0; j < joysticks.Count; j++)
         {
@@ -107,7 +159,7 @@ internal sealed class InputBinding
             if (joystick == null || button >= joystick.buttonCount)
                 continue;
 
-            if (!string.IsNullOrEmpty(name) && joystick.hardwareName != name && joystick.name != name)
+            if (!NameMatches(joystick, name))
                 continue;
 
             if (pressedThisFrame ? joystick.GetButtonDown(button) : joystick.GetButton(button))
